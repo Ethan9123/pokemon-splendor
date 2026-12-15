@@ -55,6 +55,19 @@
     rare: ['rr_06', 'rr_07', 'rr_08', 'rr_09', 'rr_10'],   // 拉普拉斯红/伊布黑/卡比兽粉/百变怪蓝/化石翼龙黄
     legend: ['lg_06', 'lg_07', 'lg_08', 'lg_09', 'lg_10'], // 火焰鸟粉/超梦黑/梦幻蓝/急冻鸟黄/闪电鸟红
   };
+  // Mega+ swaps like-for-like legend slots. Keep all five colours and the
+  // original deck sizes, with both new legendary routes actually in play.
+  const PLUS_SPECIAL = {
+    rare: CANON_SPECIAL.rare,
+    legend: ['lg_04', 'lg_07', 'lg_08', 'lg_01', 'lg_10'],
+  };
+  function specialPool(megaPlus) { return megaPlus ? PLUS_SPECIAL : CANON_SPECIAL; }
+  function megaPool(db, plus) { return plus ? db : db.filter(c => !c.megaPlus); }
+  // Each printed source card has a unique ID. X/Y share that ID, not a stone.
+  // Keep the name fallback for older custom decks without a source ID.
+  function isMegaBase(mega, card) {
+    return !!card && (mega.baseId ? mega.baseId === card.id : mega.megaFrom === card.name);
+  }
   const HAND_MAX = 3;
   const TOKEN_MAX = 10;
   const WIN_SCORE = 18;
@@ -116,8 +129,10 @@
     const byId = buildIndex(cardDB);
 
     // Optional Megas expansion: index mega cards; they form a face-up "mega offer".
-    const megasEnabled = !!(opts.megas && opts.megaDB && opts.megaDB.length);
-    if (megasEnabled) for (const c of opts.megaDB) byId[c.id] = c;
+    const megaDB = opts.megas ? megaPool(opts.megaDB || [], opts.megaPlus === true) : [];
+    const megasEnabled = megaDB.length > 0;
+    const megaPlus = megasEnabled && opts.megaPlus === true && megaDB.some(c => c.megaPlus);
+    for (const c of megaDB) byId[c.id] = c;
 
     // Optional Pokémart expansion: index its cards; they get their own per-level decks.
     const pokemartEnabled = !!(opts.pokemart && opts.pokemartDB && opts.pokemartDB.length);
@@ -133,17 +148,18 @@
         decks[tier] = shuffle(opts.pokemartDB.filter(c => c.tier === tier).map(c => c.id), rng);
       }
     }
-    // 神兽/幻兽: use the canonical colour-balanced 5 per tier (1 revealed + 4 in deck),
-    // keeping the shuffled order so which one is revealed first still varies.
+    // Keep five cards per special tier, preserving the shuffled order of the chosen pool.
     for (const tier of SPECIAL_TIERS) {
-      const set = (opts.specialSets && opts.specialSets[tier]) || CANON_SPECIAL[tier];
+      const set = (opts.specialSets && opts.specialSets[tier]) || specialPool(megaPlus)[tier];
       decks[tier] = decks[tier].filter(id => set.indexOf(id) >= 0);
     }
     const allFieldTiers = pokemartEnabled ? FIELD_TIERS.concat(PM_TIERS) : FIELD_TIERS;
     const field = {};
     for (const tier of allFieldTiers) {
       field[tier] = [];
-      for (let i = 0; i < slotCount(tier); i++) {
+      // Two public choices keep the costly legendary routes accessible in Mega+.
+      const slots = megaPlus && tier === 'legend' ? 2 : slotCount(tier);
+      for (let i = 0; i < slots; i++) {
         field[tier].push(decks[tier].length ? decks[tier].pop() : null);
       }
     }
@@ -178,8 +194,9 @@
       players,
       // Megas expansion state (empty/false when the expansion is off)
       megasEnabled,
-      megaDB: megasEnabled ? opts.megaDB : [],
-      megaOffer: megasEnabled ? opts.megaDB.map(c => c.id) : [], // the 10 unique megas, removed when taken
+      megaPlus,
+      megaDB,
+      megaOffer: megaDB.map(c => c.id), // face up, each can be claimed only once
       // Pokémart expansion state (empty/false when off). Its face-up cards live in
       // field.pmL1/pmL2/pmL3 (2 each) and use the normal capture/reserve/refill path.
       pokemartEnabled,
@@ -636,7 +653,7 @@
     if (!s.megasEnabled || s.evolvedThisTurn || player.megaToken < 1) return opts;
     for (const megaId of s.megaOffer) {
       const mega = s.byId[megaId];
-      const fromId = player.board.find(id => s.byId[id].name === mega.megaFrom);
+      const fromId = player.board.find(id => isMegaBase(mega, s.byId[id]));
       if (!fromId) continue;
       if (!canAfford(s, player, mega)) continue;
       opts.push({ megaId, fromId, fromName: mega.megaFrom, megaName: mega.name });
@@ -1017,7 +1034,7 @@
       field: s.field, players: s.players, turn: s.turn, round: s.round,
       phase: s.phase, lastRound: s.lastRound,
       winner: s.winner, acted: s.acted, taken: s.taken, evolvedThisTurn: s.evolvedThisTurn,
-      megasEnabled: s.megasEnabled, megaOffer: s.megaOffer,
+      megasEnabled: s.megasEnabled, megaPlus: s.megaPlus, megaOffer: s.megaOffer,
       pokemartEnabled: s.pokemartEnabled,
     }));
     c.cardDB = s.cardDB; c.byId = s.byId; c.megaDB = s.megaDB; c.pokemartDB = s.pokemartDB; c.log = []; // share static refs, drop log
@@ -1027,7 +1044,7 @@
   return {
     COLORS, MASTER, ALL_TOKENS, NORMAL_TIERS, FIELD_TIERS, FIELD_SLOTS,
     HAND_MAX, TOKEN_MAX, WIN_SCORE,
-    makeRng, shuffle, supplyFor,
+    makeRng, shuffle, supplyFor, specialPool, megaPool, isMegaBase,
     createGame, activePlayer, bonusOf, bonuses, tokenTotal, scoreOf, locateCard, refill,
     computePayment, canAfford, paymentBreakdown,
     actionTake, actionReserve, actionCapture, actionEvolve, actionDiscard, actionPass,

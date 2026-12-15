@@ -29,6 +29,15 @@ in this notice. No license is inferred where those records are missing.
 
 ## Fan-project status
 
+The optional Mega+ cards mg_11 through mg_15 feature AI-assisted fan
+illustrations produced with Doubao. Their source-card insets use s3_13,
+rr_10, s3_12, lg_04 and lg_01. The header, ball and token references
+come from the supplied Splendor Pokemon Expansion Megas Final [ENG] PDF
+(objects 216, 160, 174, 182, 198, 211, 157, 203 and 158).
+The original expansion is listed at https://boardgamegeek.com/filepage/287599/mega-evolution-fan-expansion.
+The existing unresolved rights and licensing notices above apply to these
+resources. The five card costs and two-slot legendary display are house rules.
+
 This is an unofficial fan project, described by its maintainer as intended for
 noncommercial learning. It is not presented as an official Pokémon or Splendor
 product, or as sponsored, endorsed, or authorized by their rightsholders.

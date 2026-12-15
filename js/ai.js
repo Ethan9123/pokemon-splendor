@@ -202,7 +202,7 @@
       for (const mid of (s.megaOffer || [])) {
         const m = s.byId[mid];
         let baseVp = -1;
-        for (const id of p.board) { const c = s.byId[id]; if (c.name === m.megaFrom) { baseVp = c.vp || 0; break; } }
+        for (const id of p.board) { const c = s.byId[id]; if (E.isMegaBase(m, c)) { baseVp = c.vp || 0; break; } }
         if (baseVp < 0) continue;
         let gap = 0;
         for (const c of COLORS) gap += Math.max(0, (m.cost[c] || 0) - b[c] - p.tokens[c]);
@@ -489,7 +489,7 @@
     const p = s.players[pid];
     if (p.board.some(id => s.byId[id].tier === 'mega')) return 0;
     const target = s.byId[toId];
-    if (!s.megaOffer.some(id => s.byId[id].megaFrom === target.name)) return 0;
+    if (!s.megaOffer.some(id => E.isMegaBase(s.byId[id], target))) return 0;
     const vp = E.scoreOf(s, p), b = E.bonuses(s, p);
     const readyToFinishRoute = vp >= 16 || COLORS.every(c => b[c] > 0);
     return readyToFinishRoute ? 25 : 10;
@@ -620,7 +620,7 @@
       if (tokenAct) {
         for (const mid of (s.megaOffer || [])) {
           const m = s.byId[mid];
-          if (pMe.board.some(id => s.byId[id].name === m.megaFrom) && E.canAfford(s, pMe, m)) {
+          if (pMe.board.some(id => E.isMegaBase(m, s.byId[id])) && E.canAfford(s, pMe, m)) {
             E._noise = null;
             const c0 = E.clone(s); E.applyAction(c0, tokenAct);
             const mp0 = manage(c0, cfg);

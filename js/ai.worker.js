@@ -21,9 +21,9 @@ const DB = self.CARD_DB || [], MEGA_DB = self.MEGA_DB || [], PM_DB = self.POKEMA
 // reattach the shared static card refs the sender stripped (same as room.js)
 function reattach(dyn) {
   const s = dyn;
-  s.cardDB = DB; s.megaDB = MEGA_DB; s.pokemartDB = PM_DB;
+  s.cardDB = DB; s.megaDB = s.megasEnabled ? E.megaPool(MEGA_DB, s.megaPlus) : []; s.pokemartDB = PM_DB;
   s.byId = {};
-  [].concat(DB, MEGA_DB, PM_DB).forEach(c => { if (c) s.byId[c.id] = c; });
+  [].concat(DB, s.megaDB, PM_DB).forEach(c => { if (c) s.byId[c.id] = c; });
   if (!Array.isArray(s.log)) s.log = [];
   return s;
 }

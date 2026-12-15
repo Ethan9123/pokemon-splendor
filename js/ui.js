@@ -5,6 +5,10 @@
   const MEGA_DB = window.MEGA_DB || [];
   const POKEMART_DB = window.POKEMART_DB || [];
 
+  // Older installations cache the prototype art by URL, including on the first
+  // visit while the replacement service worker is still installing.
+  for (const m of MEGA_DB) if (m.megaPlus) m.img += '?v=2';
+
   // WebP fallback. All card art is WebP (#31), but Safari on macOS <= 10.15 / iOS <= 13 cannot
   // decode it — every card and deck back showed as a broken "?" there. Probe by decoding a 1x1
   // WebP (a canvas-encode probe would misclassify Firefox); on failure switch each card image to
@@ -15,8 +19,13 @@
   // this module has initialised) may touch them — the synchronous `?nowebp=1` path must not.
   function useJpegFallback(rerender) {
     document.documentElement.classList.add('no-webp');
-    for (const c of [].concat(DB, MEGA_DB, POKEMART_DB)) if (c && typeof c.img === 'string') c.img = c.img.replace(/\.webp$/, '.jpg');
-    if (rerender && G) render();
+    for (const c of [].concat(DB, MEGA_DB, POKEMART_DB)) if (c && typeof c.img === 'string') c.img = c.img.replace(/\.webp(?=\?|$)/, '.jpg');
+    if (rerender) {
+      for (const preview of document.querySelectorAll('[data-preview-mega] img')) {
+        preview.src = preview.src.replace(/\.webp(?=\?|$)/, '.jpg');
+      }
+      if (G) render();
+    }
   }
   if (/[?&]nowebp=1/.test(location.search)) useJpegFallback(false);
   else {
@@ -96,11 +105,14 @@
   let UI = { pick: [], selCard: null, selDeck: null, phase: 'main', busy: false, humans: 0 };
 
   // ---------------------------------------------------------------- setup
+  // Keep each editor while the setup screen is open, including temporarily removed seats.
+  const seatEditors = [];
   function buildSeats(n) {
     const seats = $('#seats');
-    seats.innerHTML = '';
-    for (let i = 0; i < n; i++) {
-      const def = i === 0 ? 'human' : (n === 2 ? 'ai' : (i === 1 ? 'ai' : 'human'));
+    while (seats.childElementCount > n) seats.lastElementChild.remove();
+    for (let i = seats.childElementCount; i < n; i++) {
+      if (seatEditors[i]) { seats.appendChild(seatEditors[i]); continue; }
+      const def = i === 1 ? 'ai' : 'human';
       const div = document.createElement('div');
       div.className = 'seat';
       div.innerHTML =
@@ -111,15 +123,20 @@
            <option value="ai">电脑</option>
          </select>
           <select data-diff="${i}" aria-label="${i + 1}号位电脑难度">
-            <option value="normal">普通（推荐）</option>
+            <option value="normal">普通</option>
             <option value="easy">新手</option>
             <option value="hard">高手</option>
-            <option value="ultra">究极（最强·搜索）</option>
-            <option value="alphazero">AlphaZero(实验)</option>
+            <option value="ultra">究极</option>
+            <option value="alphazero" title="AlphaZero（实验）">实验</option>
           </select>`;
+      seatEditors[i] = div;
       seats.appendChild(div);
       $(`[data-kind="${i}"]`, div).value = def;
-      const syncDiff = () => { $(`[data-diff="${i}"]`, div).style.display = $(`[data-kind="${i}"]`, div).value === 'ai' ? '' : 'none'; };
+      const syncDiff = () => {
+        const ai = $('[data-kind]', div).value === 'ai';
+        div.classList.toggle('ai-seat', ai);
+        $('[data-diff]', div).hidden = !ai;
+      };
       $(`[data-kind="${i}"]`, div).addEventListener('change', syncDiff); syncDiff();
     }
   }
@@ -140,13 +157,14 @@
   function enterGame(g, opts) {
     opts = opts || {};
     G = g; gameEpoch++;                                 // invalidate any timers from a prior game
-    UI = { pick: [], selCard: null, selDeck: null, phase: 'main', busy: false, humans: (opts.humans != null ? opts.humans : 1), hasAI: !!opts.hasAI };
+    UI = { pick: [], selCard: null, selDeck: null, phase: 'main', busy: false, tutorial: inTutorial(), humans: (opts.humans != null ? opts.humans : 1), hasAI: !!opts.hasAI };
     undoStack = [];
     $('#setup').classList.add('hidden');
     $('#setup').inert = false;
     if ($('#rules-modal')) $('#rules-modal').classList.add('hidden');
     $('#game').inert = false; $('#game').classList.remove('hidden');
     $('#win-modal').classList.add('hidden');
+    window.scrollTo(0, 0);
     render();
     beginTurn();
   }
@@ -157,7 +175,8 @@
     $('#win-modal').classList.add('hidden');
     const pass = $('#pass-overlay'); if (pass) pass.classList.add('hidden');
     $('#setup').inert = false; $('#setup').classList.remove('hidden');
-    syncSetupGoal(); syncTutorialProgress();
+    syncSetupGoal(); syncTutorialProgress(); offerResume();
+    window.scrollTo(0, 0);
   }
 
   // ============================ online multiplayer ============================
@@ -174,6 +193,20 @@
   }
   function saveNick(n) { try { localStorage.setItem(NICK_KEY, n); } catch (e) { } }
   function defaultNick() { return savedNick() || ('训练家' + Math.floor(1000 + Math.random() * 9000)); }
+
+  // Reject typos before the server interprets a malformed invite as a new room.
+  function roomFromInput(raw) {
+    const s = raw.normalize('NFKC').trim();
+    if (/^[a-z0-9]{5}$/i.test(s)) return s.toUpperCase();
+    const invite = s.match(/[?&]room=([^&#\s]+)/i);
+    if (invite) {
+      let code;
+      try { code = decodeURIComponent(invite[1]); } catch (_) { return ''; }
+      return /^[a-z0-9_-]{1,32}$/i.test(code) ? code.toUpperCase() : '';
+    }
+    const path = s.match(/\/([a-z0-9]{5})\/?(?:[?#].*)?$/i);
+    return path ? path[1].toUpperCase() : '';
+  }
 
   function openOnline(code, asHost) {
     // 用 Net.parseRoomCode：朋友常常直接把「邀请链接」整条粘过来，
@@ -192,6 +225,12 @@
     $('#setup').classList.add('hidden'); $('#game').classList.add('hidden');
     $('#lobby').classList.remove('hidden');
     $('#lobby-code').textContent = code;
+    $('#lobby-link').classList.add('hidden');
+    $('#lobby-megas').checked = asHost && $('#opt-megas').checked;
+    $('#lobby-mega-plus').checked = asHost && $('#opt-mega-plus').checked;
+    $('#lobby-pokemart').checked = asHost && $('#opt-pokemart').checked;
+    syncPool('lobby');
+    window.scrollTo(0, 0);
     bindNet();
     Net.connect(code, name);
     renderLobby();
@@ -263,9 +302,13 @@
     const statusZh = { connecting: '连接中…', syncing: '正在同步房间…', connected: '已连接', disconnected: '已断开，自动重连中…', offline: '网络已断开，恢复网络后自动重连' };
     const host = !!UI.net.host, inLobby = !UI.net.started;
     const seatTxt = UI.net.seat == null ? '' : (UI.net.seat < 0 ? '（观战）' : `（你是 ${UI.net.seat + 1} 号位${host ? ' · 房主' : ''}）`);
-    const st = $('#lobby-status'); if (st) st.textContent = '状态：' + (statusZh[UI.net.status] || UI.net.status) + ' ' + seatTxt;
-    const r = UI.net.roster || [];
+    const st = $('#lobby-status'); const r = UI.net.roster || [];
     const maxSeats = UI.net.maxSeats || 4;
+    if (st) {
+      st.dataset.status = UI.net.status;
+      st.textContent = (statusZh[UI.net.status] || UI.net.status) + seatTxt +
+        (r.length ? ` · 已入座 ${r.length}/${maxSeats}` : '');
+    }
     // 只有房主、只在大厅、且连接正常时才给出可操作的控件（服务器也会二次校验）
     const canEdit = host && inLobby && UI.net.status === 'connected';
     const rr = $('#lobby-roster');
@@ -312,9 +355,9 @@
       let t = '';
       if (inLobby && r.length) {
         if (canEdit && r.length >= 2) t += '<button class="ghost" id="lobby-shuffle">🎲 随机座位顺序</button>';
-        if (canEdit && r.length < 2) t += '<span>至少 2 人才能开始 —— 朋友还没到？点空位的「＋ 电脑」补位</span>';
+        if (canEdit && r.length < 2) t += '<span>邀请朋友或添加电脑，满 2 人即可开始</span>';
         else if (UI.net.shuffleCount) t += `<span>已随机 ${UI.net.shuffleCount} 次 · 1 号位先手</span>`;
-        else t += '<span>座位号就是行动顺序，1 号位先手</span>';
+        else t += '<span>按座位顺序行动，1 号位先手</span>';
       }
       if (tools._html !== t) {
         const hadFocus = document.activeElement && document.activeElement.id === 'lobby-shuffle';
@@ -325,7 +368,13 @@
     const start = $('#lobby-start');
     if (start) { start.style.display = host ? '' : 'none'; start.disabled = !canEdit || r.length < 2; }
     const mb = $('#lobby-megas'), pb = $('#lobby-pokemart');
+    // Expansion settings are sent by the host at start, not in lobby roster updates.
+    $('.lobby-exp').hidden = !host;
+    $('.lobby-hint').textContent = host
+      ? '刷新或掉线后，在同一浏览器打开邀请链接即可恢复座位。'
+      : '由房主选择扩展并开始游戏，请留在房间等待。';
     if (mb) mb.disabled = !canEdit;
+    $('#lobby-mega-plus').disabled = !canEdit;
     if (pb) pb.disabled = !canEdit;
     const retry = $('#lobby-retry'); if (retry) retry.classList.toggle('hidden', UI.net.status === 'connected');
   }
@@ -361,12 +410,14 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) { }
     $('#lobby').classList.add('hidden'); $('#game').classList.add('hidden');
     $('#setup').classList.remove('hidden'); $('#setup').inert = false;
+    offerResume();
+    window.scrollTo(0, 0);
   }
   // Apply an authoritative redacted snapshot from the server (server drives turns).
   function onNetState(m) {
     if (!m || !m.state || !UI.net) return;
     const st = m.state;
-    st.cardDB = DB; st.byId = byId; st.megaDB = MEGA_DB; st.pokemartDB = POKEMART_DB; // reattach static refs
+    st.cardDB = DB; st.byId = byId; st.megaDB = st.megasEnabled ? E.megaPool(MEGA_DB, st.megaPlus) : []; st.pokemartDB = POKEMART_DB;
     if (!Array.isArray(st.log)) st.log = [];
     G = st; gameEpoch++;
     UI.net.started = true; UI.humans = G.numPlayers; UI.hasAI = false;
@@ -379,7 +430,9 @@
     if (m.seq !== UI.net.lastSeq) { UI.net.lastSeq = m.seq; UI.net.aiKicks = 0; }   // 电脑回合的催促次数按回合计
     UI.net.pendingAction = false;
     $('#setup').classList.add('hidden'); $('#lobby').classList.add('hidden');
+    const entering = $('#game').classList.contains('hidden');
     $('#game').classList.remove('hidden');
+    if (entering) window.scrollTo(0, 0);
     recomputeOnlinePhase();
     render();
     startIdleTimer();
@@ -499,10 +552,8 @@
       });
     });
     const pools = {};
-    const canonicalSpecial = new Set([].concat(
-      (E.CANON_SPECIAL && E.CANON_SPECIAL.rare) || [],
-      (E.CANON_SPECIAL && E.CANON_SPECIAL.legend) || []
-    ));
+    const special = E.specialPool(d.megaPlus);
+    const canonicalSpecial = new Set(special.rare.concat(special.legend));
     [].concat(DB, MEGA_DB, POKEMART_DB).forEach(c => {
       if (!c || seen.has(c.id)) return;
       if ((c.tier === 'rare' || c.tier === 'legend') && canonicalSpecial.size && !canonicalSpecial.has(c.id)) return;
@@ -557,20 +608,36 @@
     return true;
   }
   function startGame() {
+    if (loadSave() && !confirm('新对局会覆盖上次的本地进度。确定重新开始？')) return;
     const cfg = readConfig();
     const megas = !!($('#opt-megas') && $('#opt-megas').checked) && MEGA_DB.length > 0;
     const pokemart = !!($('#opt-pokemart') && $('#opt-pokemart').checked) && POKEMART_DB.length > 0;
-    const g = E.createGame(DB, { numPlayers: cfg.numPlayers, names: cfg.names, ai: cfg.ai, megas, megaDB: MEGA_DB, pokemart, pokemartDB: POKEMART_DB });
+    const megaPlus = megas && $('#opt-mega-plus').checked;
+    const g = E.createGame(DB, { numPlayers: cfg.numPlayers, names: cfg.names, ai: cfg.ai, megas, megaPlus, megaDB: MEGA_DB, pokemart, pokemartDB: POKEMART_DB });
     g.players.forEach((p, i) => { p.diff = cfg.diff[i]; });
-    if (cfg.diff.indexOf('alphazero') >= 0) loadPolicy();
+    if (!megaPlus && cfg.diff.indexOf('alphazero') >= 0) loadPolicy();
     enterGame(g, { humans: cfg.ai.filter(x => !x).length, hasAI: cfg.ai.some(x => x) });
+  }
+  // Base games and classic Megas stay unchanged unless the player explicitly opts in.
+  function syncPool(scope) {
+    const box = $('#' + scope + '-pool'), plus = $('#' + scope + '-mega-plus');
+    box.hidden = !$('#' + scope + '-megas').checked;
+    if (box.hidden) plus.checked = false;
+    const tray = $('.extra-preview', box);
+    tray.hidden = !plus.checked;
+    if (plus.checked && !tray.childElementCount) {
+      tray.innerHTML = MEGA_DB.filter(m => m.megaPlus).map(m =>
+        `<button type="button" data-preview-mega="${m.id}" aria-label="预览${m.name}"><img src="${m.img}" alt="">${m.megaFrom}</button>`
+      ).join('') + '<p>点卡查看进化石和费用 · 同时翻开 2 张传说卡</p>';
+    }
   }
   function syncSetupGoal() {
     const goal = $('#setup-goal'), mega = $('#opt-megas');
     if (!goal || !mega) return;
+    syncPool('opt');
     goal.textContent = mega.checked
-      ? 'Mega 挑战：达到 20 分、集齐 5 色永久折扣，并拥有至少 1 只 Mega 宝可梦！'
-      : '收集精灵球，捕捉并进化宝可梦，率先达到 18 分成为冠军训练家！';
+      ? '目标 20 分，集齐 5 色永久折扣并拥有 1 只 Mega'
+      : '收集精灵球，捕捉并进化宝可梦，目标 18 分';
   }
   function syncTutorialProgress() {
     const ids = { base: '#tutorial-btn', megas: '#tutorial-mega-btn', pokemart: '#tutorial-pokemart-btn' };
@@ -585,16 +652,17 @@
   // so we snapshot G to localStorage at each turn boundary and offer to resume it on
   // the next load. Static card refs are dropped here and re-attached on restore.
   // Saved at beginTurn() only (acted===false) so a resume always lands on a clean
-  // turn start, never a half-finished action. Cleared on game-over / quit-to-menu.
+  // turn start, never a half-finished action. Only a finished local game or explicit discard clears this slot.
   const SAVE_KEY = 'pkmn_splendor_save_v1';
   const inTutorial = () => !!(window.Tutorial && Tutorial.active && Tutorial.active());
   function clearSave() {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
-    const b = document.getElementById('resume-banner'); if (b) b.remove(); // drop a now-stale banner
+    const b = document.getElementById('resume-banner'); if (b) b.remove();
+    $('#start-btn span').textContent = '开始游戏';
   }
   function autosave() {
     try {
-      if (!G || inTutorial() || G.phase !== 'play') return;
+      if (!G || UI.tutorial || isOnline() || G.phase !== 'play') return;
       const { cardDB, byId: _b, megaDB, pokemartDB, ...dyn } = G; // drop shared static refs
       localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, ts: Date.now(), g: dyn }));
     } catch (e) { /* storage full/disabled → game still works, just no resume */ }
@@ -606,30 +674,33 @@
   function resumeSaved() {
     const o = loadSave(); if (!o) return false;
     const g = Object.assign({}, o.g);
-    g.cardDB = DB; g.byId = byId; g.megaDB = MEGA_DB; g.pokemartDB = POKEMART_DB; // re-attach statics
+    g.cardDB = DB; g.byId = byId; g.megaDB = g.megasEnabled ? E.megaPool(MEGA_DB, g.megaPlus) : []; g.pokemartDB = POKEMART_DB;
     if (!Array.isArray(g.log)) g.log = [];
     enterGame(g, { humans: g.players.filter(p => !p.isAI).length, hasAI: g.players.some(p => p.isAI) });
     return true;
   }
   // On the setup screen, surface a "continue last game" banner when a save exists.
   function offerResume() {
-    const o = loadSave(); if (!o) return;
-    if ($('#resume-banner')) return;
+    const previous = $('#resume-banner');
+    if (previous) previous.remove();
+    const o = loadSave();
+    $('#start-btn span').textContent = o ? '新开一局' : '开始游戏';
+    if (!o) return;
     const g = o.g, seat = (g.players && g.players[g.turn]) ? g.players[g.turn].name : '';
-    const vp = (g.players || []).map(p => p.name + ' ' + (p.board || []).reduce((a, id) => a + ((byId[id] && byId[id].vp) || 0), 0) + '分').join(' · ');
+    const snapshot = { ...g, byId };
+    const vp = (g.players || []).map(p => p.name + ' ' + E.scoreOf(snapshot, p) + ' 分').join(' · ');
     const when = o.ts ? new Date(o.ts).toLocaleString('zh-CN', { hour12: false }) : '';
     const div = document.createElement('div');
     div.id = 'resume-banner'; div.className = 'resume-banner';
-    div.innerHTML = `<div class="rb-text">发现未完成的对局${seat ? `，轮到 <b>${escapeHTML(seat)}</b>` : ''}` +
+    div.innerHTML = `<div class="rb-text">上次对局${seat ? `，轮到 <b>${escapeHTML(seat)}</b>` : ''}` +
       `${vp ? `<br><small>${escapeHTML(vp)}</small>` : ''}${when ? `<br><small class="rb-when">${when}</small>` : ''}</div>` +
-      `<div class="rb-btns"><button id="resume-btn" class="primary">▶ 继续上一局</button>` +
+      `<div class="rb-btns"><button id="resume-btn" class="primary">继续上一局</button>` +
       `<button id="resume-discard" class="ghost">放弃</button></div>`;
-    const card = $('.setup-card'), tagline = card && card.querySelector('.tagline');
-    if (tagline) card.insertBefore(div, tagline.nextSibling);
-    else if (card) card.insertBefore(div, card.firstChild);
-    else $('#setup').appendChild(div);
+    $('.local-setup .section-head').after(div);
     $('#resume-btn').addEventListener('click', resumeSaved);
-    $('#resume-discard').addEventListener('click', () => { clearSave(); div.remove(); });
+    $('#resume-discard').addEventListener('click', () => {
+      if (confirm('放弃上次对局？本地进度将被清除。')) { clearSave(); $('#start-btn').focus(); }
+    });
   }
 
   // ---------------------------------------------------------------- helpers
@@ -645,6 +716,7 @@
   const acquireLabel = (card) => E.isPokemart(card) ? '购买道具' : '捕捉';
   function cardAriaLabel(card, aff) {
     const costs = E.ALL_TOKENS.filter(k => card.cost[k] > 0).map(k => `${card.cost[k]}${BALL_NAMES[k]}`).join('、');
+    if (card.tier === 'mega') return `查看${card.name}，对应${card.stoneName}，需要${card.megaFrom}和一枚代币，${costs}，${card.vp}分，${card.bonusCount}个${BALL_NAMES[card.bonus]}折扣`;
     const effect = E.isPokemart(card) && card.effect ? `，${EFFECT_NAMES[card.effect] || '特殊效果'}` : '';
     const state = aff ? (aff.master ? `，可购买，需${aff.master}个大师球` : '，当前可获得') : '，当前不可购买';
     return `${card.name}，${TIER_NAMES[card.tier]}，${card.vp}分，${costs ? `成本${costs}` : '特殊代价'}${effect}${state}`;
@@ -662,9 +734,12 @@
       cls += aff.master > 0 ? ' affordable affordable-wild' : ' affordable';
       if (aff.master > 0) badge = `<div class="wild-badge" title="买这张会花费 ${aff.master} 个大师球（万能球）">大师×${aff.master}</div>`;
     } else if (E.isPokemart(c)) cls += ' pm-locked';
+    if (G.megaPlus && G.megaOffer.some(mid => E.isMegaBase(byId[mid], c))) {
+      badge += '<span class="mega-mark" title="有对应的 Mega 卡" aria-hidden="true">M</span>';
+    }
     const sel = (UI.selCard === id) ? ' selected' : '';
     return `<div class="card${cls}${sel}" data-card="${id}" data-zoom="${c.img}" data-focus-key="card-${id}" role="button" tabindex="0" aria-pressed="${UI.selCard === id}" aria-label="${cardAriaLabel(c, aff)}">
-              <img src="${c.img}" alt="" loading="lazy">${badge}
+              <img src="${c.img}" alt="" draggable="false">${badge}
             </div>`;
   }
 
@@ -673,14 +748,14 @@
     const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.focusKey : '';
     const rowScroll = {};
     $$('#field [data-row-key]').forEach(el => { rowScroll[el.dataset.rowKey] = el.scrollLeft; });
+    $('#controls').classList.toggle('has-mega', !!G.megasEnabled);
     renderBanner(); renderScoreStrip(); renderField(); renderMyResources(); renderSupply(); renderActionBar(); renderPlayers(); renderLog(); renderNetBar();
     document.body.classList.toggle('has-card-selection', !!UI.selCard && UI.phase === 'main');
     for (const key in rowScroll) { const el = $(`#field [data-row-key="${key}"]`); if (el) el.scrollLeft = rowScroll[key]; }
     if (focusKey) requestAnimationFrame(() => { const el = document.querySelector(`[data-focus-key="${focusKey}"]`); if (el) el.focus({ preventScroll: true }); });
     updateUndoBtn();   // keep 悔棋 button consistent with phase/turn on every state change
-    evalRotateHint();  // show/hide the portrait "rotate" hint
     syncDockH();       // keep mobile bottom-dock clearance in sync with its current height
-    if (G && G.phase === 'gameover') clearSave();   // finished game → nothing to resume
+    if (G && G.phase === 'gameover' && !UI.tutorial && !isOnline()) clearSave();   // finished game → nothing to resume
     if (window.Tutorial && Tutorial.onRender) { try { Tutorial.onRender(G, UI); } catch (e) { } } // drive the tutorial coach
   }
 
@@ -689,19 +764,18 @@
   function renderMyResources() {
     const host = $('#my-resources'); if (!host) return;
     const p = me();
-    if (!p || p.isAI || G.phase === 'gameover') { host.innerHTML = ''; host.style.display = 'none'; return; }
+    if (!p || p.isAI || (isOnline() && onlineSeat() < 0) || G.phase === 'gameover') { host.innerHTML = ''; host.style.display = 'none'; return; }
     host.style.display = '';
     const b = E.bonuses(G, p);
-    let chips = '';
-    for (const c of E.COLORS) {
-      chips += `<div class="mychip" aria-label="${BALL_NAMES[c]}：手中 ${p.tokens[c]} 个，永久折扣 ${b[c]}">
-        <div class="ball ${c} sm" aria-hidden="true"></div>
-        <span class="mc-tok"><small>球</small>${p.tokens[c]}</span><span class="mc-bon"><small>折</small>${b[c]}</span>
-      </div>`;
-    }
-    chips += `<div class="mychip master" aria-label="大师球：手中 ${p.tokens.purple} 个"><div class="ball purple sm" aria-hidden="true"></div><span class="mc-tok"><small>球</small>${p.tokens.purple}</span></div>`;
-    if (G.megasEnabled) chips += `<div class="mychip mega" aria-label="Mega 代币：持有 ${p.megaToken} 个"><div class="ball mega-token sm" aria-hidden="true"></div><span class="mc-tok">${p.megaToken}</span></div>`;
-    host.innerHTML = `<span class="mc-label">我的资源 · ${escapeHTML(p.name)} · 球 ${E.tokenTotal(p)}/${E.TOKEN_MAX}</span><div class="mychips">${chips}</div>`;
+    const chips = E.ALL_TOKENS.map(c => {
+      const bonus = c === 'purple' ? '—' : b[c];
+      return `<div class="mychip" aria-label="${BALL_NAMES[c]}，持有 ${p.tokens[c]}，永久折扣 ${bonus}">
+        ${ball(c, 'sm')}<span>${p.tokens[c]}</span><span class="mc-bon">${bonus}</span></div>`;
+    });
+    if (G.megasEnabled) chips.push(`<div class="mychip" aria-label="Mega 代币，持有 ${p.megaToken}">
+      <div class="ball mega-token sm" aria-hidden="true"></div><span>${p.megaToken}</span><span class="mc-bon">—</span></div>`);
+    host.innerHTML = `<div class="panel-title">我的资源 <span>持球 ${E.tokenTotal(p)} / ${E.TOKEN_MAX}</span></div>
+      <div class="mychips"><div class="mc-label"><span>持有</span><span class="mc-bon">折扣</span></div>${chips.join('')}</div>`;
   }
 
   function renderBanner() {
@@ -715,37 +789,90 @@
 
   function renderScoreStrip() {
     const host = $('#score-strip'); if (!host || !G) return;
-    const target = G.megasEnabled ? E.MEGA_WIN_SCORE : E.WIN_SCORE;
+    const target = G.megasEnabled ? E.MEGA_WIN_SCORE : (G.winScore || E.WIN_SCORE);
     host.innerHTML = G.players.map((p, i) => {
       const score = E.scoreOf(G, p), balls = E.tokenTotal(p), active = i === G.turn && G.phase === 'play';
-      return `<div class="score-pill${active ? ' active' : ''}" data-player="${i}" role="listitem" ${active ? 'aria-current="true"' : ''}
-        aria-label="${escapeHTML(p.name)}：${score}/${target}分，持有${balls}个精灵球${active ? '，当前回合' : ''}">
+      return `<button class="score-pill${active ? ' active' : ''}" data-player="${i}" data-focus-key="score-${i}" ${active ? 'aria-current="true"' : ''}
+        aria-label="查看${escapeHTML(p.name)}，${score}/${target}分，持有${balls}个精灵球${active ? '，当前回合' : ''}">
         <span class="score-dot" style="background:${SEAT_COLORS[i]}" aria-hidden="true"></span>
-        <span class="score-name">${escapeHTML(p.name)}</span><b>${score}</b><small>/${target}分</small><span class="score-balls">球${balls}</span>
-      </div>`;
+        <span class="score-name">${escapeHTML(p.name)}</span><b>${score}</b><small>/${target}</small><span class="score-balls">球 ${balls}</span>
+      </button>`;
     }).join('');
   }
 
+  function megaBenefit(m) {
+    const base = byId[m.baseId];
+    const before = base ? BALL_NAMES[base.bonus] + ' ×' + base.bonusCount + ' → ' : '';
+    return before + BALL_NAMES[m.bonus] + ' ×' + m.bonusCount;
+  }
+  function inspectMega(m, preview) {
+    const base = byId[m.baseId];
+    let status = `先捕捉${TIER_NAMES[base.tier]}卡「${m.megaFrom}」`;
+    if (!preview && G && (!isOnline() || onlineSeat() >= 0) && me().board.includes(base.id)) {
+      const p = me();
+      const missing = [];
+      if (!p.megaToken) missing.push('拿取 1 枚 Mega 代币');
+      const payment = E.computePayment(G, p, m);
+      if (!payment.ok) missing.push(payment.error);
+      status = missing.length ? missing.join(' · ') : '回合末可进化 · 扣除折扣后' + E.payDesc(payment.pay);
+      if (G.evolvedThisTurn && (!isOnline() || myTurn())) status = '本回合已经进化过了';
+    }
+    openInspect(m.img, `<div class="route-guide">
+      <b>${m.name} · ${m.vp} 分${m.megaPlus ? ' · Mega+' : ''}</b>
+      <span class="stone-info">${m.stoneName} · ${m.stoneEn}</span>
+      <span>${megaBenefit(m)}</span>
+      <span>卡面费用　${E.payDesc(m.cost)} ＋ 1 枚 Mega 代币</span>
+      <strong>${status}</strong></div>`, m.name);
+  }
+  function renderMegaRow(wrap, human) {
+    // A single Charizard or Mewtwo cannot take both paths. Retain the unused
+    // card in the saved inventory but hide it when its unique base was spent.
+    const spent = new Set(G.players.flatMap(p => p.buried || []));
+    const ids = G.megaOffer.filter(id => !spent.has(byId[id].baseId));
+    if (!ids.length) return;
+    const hasBase = id => me().board.includes(byId[id].baseId);
+    const row = document.createElement('div');
+    row.className = 'tier-row tier-special tier-mega';
+    row.dataset.rowKey = 'mega';
+    let shown = ids;
+    if (G.megaPlus) {
+      const groups = {
+        plus: ids.filter(id => byId[id].megaPlus),
+        classic: ids.filter(id => !byId[id].megaPlus),
+        owned: ids.filter(hasBase),
+      };
+      const names = { plus: '新增', classic: '经典', owned: '已有基础' };
+      const active = groups[UI.megaTab]?.length ? UI.megaTab : groups.plus.length ? 'plus' : 'classic';
+      UI.megaTab = active;
+      shown = groups[active];
+      const nav = document.createElement('div');
+      nav.className = 'mega-tabs';
+      nav.setAttribute('role', 'group');
+      nav.setAttribute('aria-label', '切换 Mega 卡组');
+      nav.innerHTML = '<b>Mega+</b>' + Object.keys(groups).map(k =>
+        `<button data-mega-tab="${k}" data-focus-key="tab-${k}" aria-pressed="${!UI.megaFolded && active === k}" ${groups[k].length ? '' : 'disabled'}>${names[k]} ${groups[k].length}</button>`
+      ).join('') + `<button data-mega-fold data-focus-key="mega-fold" aria-expanded="${!UI.megaFolded}">${UI.megaFolded ? '展开' : '收起'}</button>`;
+      wrap.appendChild(nav);
+      if (UI.megaFolded) return;
+      row.classList.add('plus-strip');
+      row.dataset.rowKey = 'mega-' + active;
+      if (shown.length <= 5) row.classList.add('short-strip');
+    }
+    const canMega = human && (UI.phase === 'main' || UI.phase === 'evolve') && me().megaToken >= 1 && !G.evolvedThisTurn;
+    row.innerHTML = (G.megaPlus ? '' : '<div class="tier-label">Mega</div>') +
+      '<div class="card-strip">' + shown.map(id => {
+        const pay = canMega && hasBase(id) && E.computePayment(G, me(), byId[id]);
+        return cardHTML(id, { aff: pay && pay.ok ? { master: pay.pay.purple } : null });
+      }).join('') + '</div>';
+    wrap.appendChild(row);
+  }
   function renderField() {
     const wrap = $('#field');
+    wrap.classList.toggle('mega-plus', !!G.megaPlus);
     wrap.innerHTML = '';
     const human = (isOnline() ? (myTurn() && netReady()) : isHuman(G.turn)) && G.phase === 'play';
     // Megas expansion: a face-up "Mega 卡" row (zoom only; you mega-evolve at end of turn)
-    if (G.megasEnabled && G.megaOffer.length) {
-      const rowEl = document.createElement('div');
-      rowEl.className = 'tier-row tier-special tier-mega';
-      rowEl.dataset.rowKey = 'mega';
-      let inner = `<div class="tier-label">Mega</div><div class="card-strip">`;
-      const canMega = human && UI.phase === 'main' && me().megaToken >= 1;
-      for (const id of G.megaOffer) {
-        const c = byId[id];
-        const canBuy = canMega && me().board.some(b => byId[b].name === c.megaFrom);
-        inner += cardHTML(id, { aff: canBuy ? affordInfo(c) : null });
-      }
-      inner += '</div>';
-      rowEl.innerHTML = inner;
-      wrap.appendChild(rowEl);
-    }
+    if (G.megasEnabled && G.megaOffer.length) renderMegaRow(wrap, human);
     const rows = [
       { tiers: ['legend', 'rare'], special: true },
       { tiers: ['stage3'] }, { tiers: ['stage2'] }, { tiers: ['stage1'] },
@@ -905,7 +1032,7 @@
 
     let body;
     if (!affordable) {
-      body = `<div class="pl-short">⚠ 还差 <b>${masterShort}</b> 个球才能购买（大师球可抵任意颜色）</div>`;
+      body = masterShort > 0 ? `<div class="pl-short">还差 <b>${masterShort}</b> 个球 · 大师球可抵任意颜色</div>` : '';
     } else if (!hoChips) {
       body = `<div class="pl-free">✓ 免费！奖励已全额抵扣，无需交出任何球</div>`;
     } else {
@@ -923,7 +1050,7 @@
   function renderSupply() {
     const counts = {}; UI.pick.forEach(c => counts[c] = (counts[c] || 0) + 1);
     const human = (isOnline() ? (myTurn() && netReady()) : isHuman(G.turn)) && G.phase === 'play' && UI.phase === 'main' && !G.acted;
-    let html = '<div class="panel-title">精灵球供应</div>';
+    let html = '<div class="panel-title"><span>精灵球供应</span><span>供应</span></div>';
     for (const color of E.ALL_TOKENS) {
       const isMaster = color === 'purple';
       const pick = counts[color] || 0;
@@ -938,7 +1065,7 @@
                </div>`;
     }
     if (G.megasEnabled) {
-      const canTake = human && me().megaToken < 1 && G.supply.megaToken > 0;
+      const canTake = human && !UI.pick.length && me().megaToken < 1 && G.supply.megaToken > 0;
       const held = me().megaToken;
       html += `<div class="supply-row mega-row${canTake ? '' : ' disabled'}" ${canTake ? 'data-take-mega="1" role="button" tabindex="0" data-focus-key="supply-mega"' : ''} title="花费整个回合获得1个 Mega 代币">
                  <div class="ball mega-token"></div>
@@ -968,8 +1095,9 @@
   function takeGuidance() {
     const counts = {}; UI.pick.forEach(c => counts[c] = (counts[c] || 0) + 1);
     const distinct = Object.keys(counts).length;
-    if (validTakeSelection()) return `已组成合法拿取：${UI.pick.length} 个精灵球`;
-    if (UI.pick.length === 1) return '再选 2 个不同颜色，或再选 1 个同色（该色供应至少 4）';
+    if (validTakeSelection()) return `已选 ${UI.pick.length} 个球，点击下方的球可移除`;
+    if (UI.pick.length === 1) return G.supply[UI.pick[0]] >= 4
+      ? '再选 2 个其他颜色，或再点 1 次同色球' : '再选 2 个其他颜色，同色需至少 4 个库存';
     if (UI.pick.length === 2 && distinct === 2) return '再选 1 个不同颜色';
     return '请调整已选精灵球';
   }
@@ -1007,9 +1135,10 @@
       const mopts = G.megasEnabled ? E.megaEvolveOptions(G, p) : [];
       for (const o of mopts) {
         const from = byId[o.fromId], mega = byId[o.megaId];
-        const costStr = E.ALL_TOKENS.filter(k => mega.cost[k] > 0).map(k => `${mega.cost[k]}${BALL_NAMES[k]}`).join('+');
+        const payment = E.computePayment(G, p, mega);
+        const costStr = E.payDesc(payment.pay);
         html += `<button class="evo-option mega-evo" data-mega="${o.megaId}" data-mega-from="${o.fromId}">
-                   ⚡<b>${from.name}</b> → <b>${mega.name}</b>（+${mega.vp - from.vp}分，付 ${costStr}，耗1 Mega代币）
+                   ⚡<b>${mega.name}</b> · ${megaBenefit(mega)}<br>${mega.vp === from.vp ? '分数不变' : '+' + (mega.vp - from.vp) + '分'} · ${costStr} ＋ 1 枚 Mega 代币
                  </button>`;
       }
       html += `<div class="act-buttons"><button class="primary" data-act="end-turn">不进化，结束回合</button></div>`;
@@ -1020,8 +1149,11 @@
     if (UI.pick.length) {
       const ready = validTakeSelection();
       const trayHtml = UI.pick.map((c, i) => `<button class="ball ${c} sm tray-pick" data-unpick="${i}" aria-label="移除已选的${BALL_NAMES[c]}" title="点击移除"></button>`).join('');
-      bar.innerHTML = `<div class="act-hint"><b>${takeGuidance()}</b><br><span style="font-size:11px;opacity:.75">点下方已选球可单独撤销</span></div><div class="tray">${trayHtml}</div>
-        <div class="act-buttons"><button class="primary" data-act="confirm-take" ${ready ? '' : 'disabled'}>拿取 ${UI.pick.length} 个</button><button class="ghost" data-act="clear-take">全部取消</button></div>`;
+      bar.innerHTML = `<div class="take-selection">
+        <div class="act-hint" role="status">${takeGuidance()}</div>
+        <div class="tray">${trayHtml}</div>
+        <div class="act-buttons"><button class="primary" data-act="confirm-take" ${ready ? '' : 'disabled'}>拿取 ${UI.pick.length} 个</button><button class="ghost" data-act="clear-take">清空</button></div>
+      </div>`;
       return;
     }
     if (UI.selCard) {
@@ -1037,7 +1169,7 @@
       if (block) ledger = `<div class="pay-ledger unafford"><div class="pl-short">⚠ ${block}</div></div>` + ledger;
       else if (!ledger && !aff) ledger = `<div class="pay-ledger unafford"><div class="pl-short">⚠ 当前资源不足</div></div>`;
       if (rs && !rs.ok) ledger += `<div class="pay-ledger unafford"><div class="pl-short">🚫 ${rs.reason}</div></div>`;
-      let html = `<img class="sel-preview${E.isPokemart(c) ? ' pm-card' : ''}" src="${c.img}" alt="${c.name}卡面"><div class="act-hint">已选：<b>${c.name}</b>（${TIER_NAMES[c.tier]}，${c.vp}分）${eff}<br><span style="font-size:12px;opacity:.75">点卡面可放大查看</span></div>${ledger}<div class="act-buttons">`;
+      let html = `<img class="sel-preview${E.isPokemart(c) ? ' pm-card' : ''}" src="${c.img}" alt="放大${c.name}卡面" role="button" tabindex="0"><div class="act-hint detail-title"><b>${c.name}</b><br>${TIER_NAMES[c.tier]} · ${c.vp} 分${eff}<br><span>点卡面放大</span></div><div class="detail-ledgers">${ledger}</div><div class="act-buttons">`;
       if (aff) html += `<button class="primary" data-act="capture">${actionText}</button>`;
       if (rs) html += rs.ok
         ? `<button class="${aff ? 'ghost' : 'primary'}" data-act="reserve-card">保留</button>`   // can't capture → reserving IS the main move
@@ -1047,11 +1179,11 @@
       return;
     }
     if (UI.selDeck) {
-      bar.innerHTML = `<div class="act-hint">保留 <b>${TIER_NAMES[UI.selDeck]}</b> 牌堆顶（获得1个大师球）？</div>
+      bar.innerHTML = `<div class="act-hint">保留 <b>${TIER_NAMES[UI.selDeck]}</b> 牌堆顶？${G.supply.purple ? '可获得 1 个大师球。' : '当前没有剩余大师球。'}</div>
         <div class="act-buttons"><button class="primary" data-act="reserve-deck">保留牌堆顶</button><button class="ghost" data-act="clear-sel">取消</button></div>`;
       return;
     }
-    bar.innerHTML = `<div class="act-hint">轮到你了。请选择一种行动：<br>· 点击精灵球拿取（3 异色 / 2 同色）<br>· 点击卡牌进行<b>捕捉</b>或<b>保留</b></div>`;
+    bar.innerHTML = `<div class="turn-help"><div class="act-hint"><b>选择行动</b><span>拿球（3 异色或 2 同色）</span><span>点卡牌捕捉或保留</span></div></div>`;
   }
 
   function dedupeEvo(opts) {
@@ -1083,6 +1215,7 @@
       const tot = E.tokenTotal(p);                // total Poké Balls held (10 max at turn end)
       const active = (i === G.turn && G.phase === 'play');
       const el = document.createElement('div');
+      el.tabIndex = -1;
       el.className = 'player' + (active ? ' active' : '') + (p.isAI ? ' ai' : '');
       // bonus + token chips
       let chips = '';
@@ -1128,7 +1261,7 @@
            <div class="ptokens${tot > E.TOKEN_MAX ? ' over' : tot === E.TOKEN_MAX ? ' full' : ''}" title="持有的精灵球总数（回合结束上限 ${E.TOKEN_MAX} 个）" aria-label="持有精灵球 ${tot}/${E.TOKEN_MAX}"><span class="pt-lbl">球</span>${tot}<small>/${E.TOKEN_MAX}</small></div>
            <div class="pscore" aria-label="${E.scoreOf(G, p)}分，目标${G.megasEnabled ? E.MEGA_WIN_SCORE : E.WIN_SCORE}分">${E.scoreOf(G, p)}<small>/${G.megasEnabled ? E.MEGA_WIN_SCORE : E.WIN_SCORE}</small></div>
          </div>
-         ${p.buried.length ? `<div class="buried-badge">已进化 ${p.buried.length}</div>` : ''}
+         ${p.buried.length ? `<div class="buried-badge">已进化 ${p.buried.length} 次</div>` : ''}
          <div class="pstats">${chips}</div>
          <div class="pcards">${stacks || '<span style="color:var(--muted);font-size:12px">尚无宝可梦</span>'}</div>
          ${rz}`;
@@ -1155,6 +1288,8 @@
     if (canAddBall(color)) {
       UI.pick.push(color); UI.selCard = UI.selDeck = null; render();
       if (validTakeSelection()) focusActionPanel();
+    } else if (UI.pick.includes(color)) {
+      UI.pick.splice(UI.pick.lastIndexOf(color), 1); render();
     }
   }
   function onCardClick(id) {
@@ -1170,7 +1305,7 @@
   function focusActionPanel() {
     requestAnimationFrame(() => {
       const bar = $('#action-bar');
-      const primary = bar && bar.querySelector('button.primary:not(:disabled),button[data-act="reserve-card"]:not(:disabled),button:not(:disabled)');
+      const primary = bar && (bar.querySelector('button.primary:not(:disabled)') || bar.querySelector('button:not(:disabled)'));
       if (!bar || !primary) return;
       try { bar.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } catch (e) { }
       primary.focus({ preventScroll: true });
@@ -1443,22 +1578,16 @@
     const snap = undoStack[undoStack.length - 1];      // back to previous human-turn start
     G = E.clone(snap.s); G.log = snap.log.slice(); gameEpoch++;   // cancel any in-flight timers
     UI.phase = 'main'; UI.pick = []; UI.selCard = UI.selDeck = null; UI.busy = false;
-    render(); updateUndoBtn();
+    autosave(); render(); updateUndoBtn();
   }
-  let undoHome = null, undoBtnEl = null;   // desktop home (fixed corner) + a retained node reference
+  // Keep the button between re-renders, out of the way of card and take confirmations.
+  const undoButton = $('#undo-btn');
   function updateUndoBtn() {
-    // Keep our own reference: on phones the button lives inside #action-bar, whose innerHTML is
-    // rebuilt every render — that detaches the node, and a fresh querySelector would find nothing.
-    const btn = undoBtnEl || (undoBtnEl = $('#undo-btn')); if (!btn) return;
-    if (!undoHome) undoHome = btn.parentNode;
-    const show = UI.hasAI && UI.humans === 1 && G && G.phase === 'play' && UI.phase === 'main' && !me().isAI && !UI.busy && undoStack.length >= 2;
-    btn.classList.toggle('hidden', !show);
-    // On phones the button sits inside the action bar (thumb zone, part of the dock) instead of
-    // floating over the board — floating bottom-left it landed on the lowest row's deck pile on
-    // small screens. The bar is rebuilt every render, so re-home the button each time.
-    const bar = $('#action-bar'), onMobile = matchMedia('(max-width:999px)').matches;
-    if (onMobile) { if (bar && btn.parentNode !== bar) bar.appendChild(btn); }
-    else if (btn.parentNode !== undoHome) undoHome.appendChild(btn);
+    const slot = $('#action-bar .turn-help');
+    const show = slot && UI.hasAI && UI.humans === 1 && G && G.phase === 'play' &&
+      UI.phase === 'main' && !me().isAI && !UI.busy && undoStack.length >= 2;
+    undoButton.classList.toggle('hidden', !show);
+    if (show) slot.appendChild(undoButton);
   }
   function doDiscard(color) {
     if (UI.phase !== 'discard') return;
@@ -1564,7 +1693,9 @@
     // Start the heavy search NOW, in the worker, so it runs DURING the "thinking"
     // pause instead of freezing the UI after it. AZ seats keep their own sync path.
     const fallbackDiff = (p.diff === 'alphazero' || p.diff === 'ultra') ? 'hard' : (p.diff || 'hard');
-    const planPromise = (p.diff === 'alphazero' && window.AZAI && AZAI.hasWeights())
+    // The experimental model only encodes a single legendary slot.
+    const useAZ = !G.megaPlus && p.diff === 'alphazero' && window.AZAI && AZAI.hasWeights();
+    const planPromise = useAZ
       ? null
       : aiComputeAsync(isUltra ? 'ultra' : fallbackDiff, isUltra ? ULTRA_CFG : undefined);
     setTimeout(async () => {
@@ -1572,7 +1703,7 @@
       if (!G || G.phase === 'gameover') { UI.busy = false; return; }
       let dec = null, applyFn = null;
       // AlphaZero seat: net-guided MCTS; fall back to heuristic if the net move fails
-      if (p.diff === 'alphazero' && window.AZAI && AZAI.hasWeights()) {
+      if (useAZ) {
         let a = null; try { a = AZAI.mctsMove(G, 100); } catch (e) { a = null; }
         if (a != null) {
           dec = AZAI.decodeAction ? AZAI.decodeAction(G, a) : { type: 'pass' };
@@ -1599,8 +1730,15 @@
       const src = captureSrc(dec);     // capture pre-move source positions
       applyFn();                       // mutate G (incl. endTurn)
       UI.busy = false; UI.phase = 'main';
+      // The human can act as soon as the board renders. Save that clean turn
+      // and make undo available before the animation, even on a fast tap.
+      if (G.phase === 'play' && UI.humans === 1 && !me().isAI) {
+        beginTurn();
+        playGhosts(src, dec, pid);
+        return;
+      }
       render(); playGhosts(src, dec, pid);
-      if (G.phase === 'gameover') { setTimeout(showWin, ANIM_MS); return; }
+      if (G.phase === 'gameover') { setTimeout(() => { if (epoch === gameEpoch) showWin(); }, ANIM_MS); return; }
       setTimeout(() => { if (epoch === gameEpoch) beginTurn(); }, ANIM_MS);
     }, think);
   }
@@ -1676,20 +1814,23 @@
 
   // ------------------------------------------------------- tap-to-inspect (touch)
   // On touch there is no hover; tapping a card opens a large, readable overlay.
-  let inspectReturnFocus = null;
+  let inspectReturnFocus = null, inspectScreen = null;
   function openInspect(src, actionsHtml, altText) {
     const ov = $('#inspect'); if (!ov || !src) return;
+    $('#zoom').classList.add('hidden');
     inspectReturnFocus = document.activeElement;
     $('#inspect-img').src = src;
     $('#inspect-img').alt = altText || '卡牌详情';
     $('#inspect-actions').innerHTML = (actionsHtml || '') + `<button class="ghost" data-inspect-close>关闭</button>`;
-    const game = $('#game'); if (game) game.inert = true;
+    inspectScreen = document.querySelector('#setup:not(.hidden), #lobby:not(.hidden), #game:not(.hidden)');
+    if (inspectScreen) inspectScreen.inert = true;
     ov.classList.remove('hidden');
     $('[data-inspect-close]', ov).focus();
   }
   function closeInspect() {
     const ov = $('#inspect'); if (ov) ov.classList.add('hidden');
-    const game = $('#game'); if (game) game.inert = false;
+    if (inspectScreen) inspectScreen.inert = false;
+    inspectScreen = null;
     if (inspectReturnFocus && inspectReturnFocus.focus) inspectReturnFocus.focus({ preventScroll: true });
     inspectReturnFocus = null;
   }
@@ -1728,6 +1869,11 @@
     const mq = matchMedia('(max-width:999px)');
     (mq.addEventListener ? mq.addEventListener('change', syncDockH) : mq.addListener && mq.addListener(syncDockH));
     window.addEventListener('resize', syncDockH, { passive: true });
+    // Keep a shortcut back to the market available when browsing hands or the log.
+    const topbar = $('#topbar');
+    const syncReturn = () => topbar.classList.toggle('has-scrolled', window.scrollY > 120);
+    window.addEventListener('scroll', syncReturn, { passive: true });
+    syncReturn();
     // Board rows start snapping only after the player scrolls them (css .tier-row.snap).
     // Snapping from load pre-scrolled every row, sliding the deck pile under the sticky
     // tier label, which then swallowed the tap. Rows are rebuilt each render, so this is cheap.
@@ -1737,23 +1883,6 @@
     }, { capture: true, passive: true });
     window.addEventListener('orientationchange', syncDockH);
     syncDockH();
-  }
-
-  // gentle, dismissible "rotate to landscape" hint for phones in portrait (never forced)
-  let rotateDismissed = false;
-  function evalRotateHint() {
-    const hint = $('#rotate-hint'); if (!hint) return;
-    const gameOn = !$('#game').classList.contains('hidden');
-    const narrowPortrait = matchMedia('(max-width:640px) and (orientation:portrait)').matches;
-    hint.classList.toggle('hidden', !(gameOn && narrowPortrait && !rotateDismissed));
-  }
-  function setupRotateHint() {
-    try { rotateDismissed = sessionStorage.getItem('ps-rotate-dismissed') === '1'; } catch (e) { }
-    const dz = $('#rotate-dismiss');
-    if (dz) dz.addEventListener('click', () => { rotateDismissed = true; try { sessionStorage.setItem('ps-rotate-dismissed', '1'); } catch (e) { } evalRotateHint(); });
-    window.addEventListener('resize', evalRotateHint, { passive: true });
-    window.addEventListener('orientationchange', evalRotateHint);
-    evalRotateHint();
   }
 
   // ---------------------------------------------------------------- events
@@ -1767,15 +1896,54 @@
     });
     $('#start-btn').addEventListener('click', startGame);
     if ($('#opt-megas')) $('#opt-megas').addEventListener('change', syncSetupGoal);
+    for (const scope of ['opt', 'lobby']) {
+      $('#' + scope + '-mega-plus').addEventListener('change', e => {
+        syncPool(scope);
+        // The preview strip can push the start button below a phone's viewport.
+        if (e.target.checked) {
+          const start = $(scope === 'opt' ? '#start-btn' : '#lobby-start');
+          if (start.getBoundingClientRect().bottom > innerHeight) start.scrollIntoView({ block: 'nearest' });
+        }
+      });
+      $('#' + scope + '-pool').addEventListener('click', e => {
+        const btn = e.target.closest('[data-preview-mega]');
+        if (btn) inspectMega(byId[btn.dataset.previewMega], true);
+      });
+    }
+    $('#lobby-megas').addEventListener('change', () => syncPool('lobby'));
     syncSetupGoal(); syncTutorialProgress();
     // online lobby
     if ($('#online-create')) $('#online-create').addEventListener('click', () => openOnline(makeRoomCode(), true));
-    if ($('#online-join')) $('#online-join').addEventListener('click', () => {
-      const c = prompt('输入房间码，或直接粘贴朋友发来的邀请链接：');
-      if (c == null) return;                       // 用户取消
-      const parsed = (window.Net && Net.parseRoomCode) ? Net.parseRoomCode(c) : '';
-      if (!parsed) { flashHint('没认出房间码，请粘贴邀请链接或输入 5 位房间码'); return; }
-      openOnline(parsed, false);
+    const joinModal = $('#join-modal'), joinCode = $('#join-code'), joinError = $('#join-error');
+    function resetJoinError() {
+      joinCode.removeAttribute('aria-invalid');
+      joinError.textContent = '';
+    }
+    function closeJoin() {
+      joinModal.classList.add('hidden');
+      $('#setup').inert = false;
+      $('#online-join').focus({ preventScroll: true });
+    }
+    $('#online-join').addEventListener('click', () => {
+      resetJoinError();
+      $('#setup').inert = true;
+      joinModal.classList.remove('hidden');
+      joinCode.focus(); joinCode.select();
+    });
+    $('#join-close').addEventListener('click', closeJoin);
+    joinModal.addEventListener('click', e => { if (e.target === joinModal) closeJoin(); });
+    joinCode.addEventListener('input', resetJoinError);
+    $('#join-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const code = roomFromInput(joinCode.value);
+      if (!code) {
+        joinCode.setAttribute('aria-invalid', 'true');
+        joinError.textContent = '请检查 5 位字母或数字，或粘贴完整的邀请链接。';
+        joinCode.focus(); joinCode.select();
+        return;
+      }
+      closeJoin();
+      openOnline(code, false);
     });
     // 大厅昵称：边打边同步给房间（去抖），所有人立刻看到新名字
     const nick = $('#lobby-nick');
@@ -1791,7 +1959,8 @@
     }
     if ($('#lobby-start')) $('#lobby-start').addEventListener('click', () => {
       if (!window.Net || !UI.net || !UI.net.host || UI.net.status !== 'connected') return;
-      if (!Net.start({ megas: !!($('#lobby-megas') && $('#lobby-megas').checked), pokemart: !!($('#lobby-pokemart') && $('#lobby-pokemart').checked) })) flashHint('连接已断开，重连后再开始');
+      const megas = $('#lobby-megas').checked;
+      if (!Net.start({ megas, megaPlus: megas && $('#lobby-mega-plus').checked, pokemart: $('#lobby-pokemart').checked })) flashHint('连接已断开，重连后再开始');
     });
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-net-retry]') && window.Net && UI.net) Net.retry();
@@ -1823,9 +1992,18 @@
       if (e.target.closest('#lobby-shuffle') && window.Net && UI.net) lobbySent(Net.shuffle());
     });
     if ($('#lobby-leave')) $('#lobby-leave').addEventListener('click', leaveOnline);
-    if ($('#lobby-copy')) $('#lobby-copy').addEventListener('click', () => {
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(location.href).then(() => flashHint('邀请链接已复制', 'success')).catch(() => flashHint(`请手动复制：${location.href}`, 'info'));
-      else flashHint(`请手动复制：${location.href}`, 'info');
+    $('#lobby-copy').addEventListener('click', async () => {
+      const link = $('#lobby-link'), invite = location.href;
+      try {
+        await navigator.clipboard.writeText(invite);
+        link.classList.add('hidden');
+        flashHint('邀请链接已复制', 'success');
+      } catch (_) {
+        if (!UI.net || location.href !== invite) return;
+        link.value = invite; link.classList.remove('hidden');
+        link.focus(); link.select();
+        flashHint('请长按链接或按 Ctrl+C 复制', 'info');
+      }
     });
     if ($('#tutorial-btn')) $('#tutorial-btn').addEventListener('click', () => { if (window.Tutorial) Tutorial.start('base'); });
     if ($('#tutorial-mega-btn')) $('#tutorial-mega-btn').addEventListener('click', () => { if (window.Tutorial) Tutorial.start('megas'); });
@@ -1837,14 +2015,19 @@
       if (rulesReturnFocus) rulesReturnFocus.focus({ preventScroll: true }); rulesReturnFocus = null;
     };
     $('#rules-btn').addEventListener('click', () => {
-      rulesReturnFocus = document.activeElement; $('#setup').inert = true; $('#rules-modal').classList.remove('hidden'); $('#rules-title').focus();
+      rulesReturnFocus = $('#rules-btn'); $('#setup').inert = true;
+      $('#rules-modal').classList.remove('hidden');
+      $('#rules-modal .modal-box').scrollTop = 0;
+      $('#rules-title').focus({ preventScroll: true });
     });
-    $('#rules-modal').addEventListener('click', (e) => { if (e.target.id === 'rules-modal' || e.target.classList.contains('close-rules')) closeRules(); });
+    $('#rules-modal').addEventListener('click', (e) => { if (e.target.id === 'rules-modal' || e.target.closest('.close-rules')) closeRules(); });
     $('#menu-btn').addEventListener('click', () => {
-      const inTut = window.Tutorial && Tutorial.active && Tutorial.active();
-      if (confirm(inTut ? '退出教程，返回主菜单？' : isOnline() ? '离开房间，返回主菜单？座位与进度会保留，可用邀请链接重新加入。' : '返回主菜单？当前对局将丢失。')) {
+      const message = UI.tutorial ? '退出教程，返回主菜单？'
+        : isOnline() ? '离开房间，返回主菜单？座位与进度会保留，可用邀请链接重新加入。'
+        : loadSave() ? '返回主菜单？稍后可从最近保存的回合开始时继续。'
+        : '当前设备未保存进度，返回主菜单将丢失本局。确定退出？';
+      if (confirm(message)) {
         if (isOnline()) { leaveOnline(); return; }
-        if (!inTut) clearSave();              // explicit quit of a real game = abandon its autosave
         if (window.Tutorial && Tutorial.stop) Tutorial.stop();
         backToSetup();
       }
@@ -1859,13 +2042,20 @@
       const r = e.target.closest('[data-color]'); if (r && r.getAttribute('aria-disabled') !== 'true') onSupplyClick(r.dataset.color);
     });
     $('#field').addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-mega-tab]');
+      if (tab || e.target.closest('[data-mega-fold]')) {
+        if (tab) UI.megaTab = tab.dataset.megaTab;
+        UI.megaFolded = tab ? false : !UI.megaFolded;
+        $('#zoom').classList.add('hidden'); render(); return;
+      }
       const dk = e.target.closest('[data-deck]'); if (dk) { onDeckClick(dk.dataset.deck); return; }
       const cd = e.target.closest('[data-card]');
       if (cd) {
         const id = cd.dataset.card;
         const isMega = byId[id] && byId[id].tier === 'mega';
         // Mega cards (zoom-only) and any tap when it's not your turn → just enlarge for reading.
-        if (isMega || !interactable() || UI.pick.length) { openInspect(cd.dataset.zoom || (byId[id] && byId[id].img), '', byId[id] && byId[id].name); return; }
+        if (isMega) { inspectMega(byId[id], false); return; }
+        if (!interactable() || UI.pick.length) { openInspect(cd.dataset.zoom || (byId[id] && byId[id].img), '', byId[id] && byId[id].name); return; }
         onCardClick(id);
       }
     });
@@ -1895,6 +2085,19 @@
       else if (b.dataset.mega) doMegaEvolve(b.dataset.mega, b.dataset.megaFrom);
       else if (b.dataset.evoFrom) doEvolve(b.dataset.evoFrom, b.dataset.evoTo);
     });
+    $('#score-strip').addEventListener('click', e => {
+      const score = e.target.closest('[data-player]');
+      if (!score) return;
+      const panel = $$('#players .player')[Number(score.dataset.player)];
+      if (!panel) return;
+      panel.scrollIntoView({ block: matchMedia('(max-width:1219px)').matches ? 'start' : 'nearest' });
+      panel.focus({ preventScroll: true });
+    });
+    $('#back-to-board').addEventListener('click', () => {
+      window.scrollTo(0, 0);
+      const active = $('#score-strip .active');
+      if (active) active.focus({ preventScroll: true });
+    });
     // own-reserve capture: clicking a revealed reserve mini-card selects it
     $('#players').addEventListener('click', (e) => {
       const mc = e.target.closest('[data-reserve-capture]');
@@ -1907,10 +2110,10 @@
     document.addEventListener('keydown', (e) => {
       const dialog = $$('.modal:not(.hidden),#inspect:not(.hidden)').find(x => !x.classList.contains('hidden'));
       if (dialog && e.key === 'Tab') {
-        const focusable = $$('button:not(:disabled),[href],input:not(:disabled),select:not(:disabled),[tabindex]:not([tabindex="-1"])', dialog).filter(x => x.offsetParent !== null);
+        const focusable = $$('button:not(:disabled),a[href],summary,input:not(:disabled),select:not(:disabled),[tabindex]:not([tabindex="-1"])', dialog).filter(x => x.offsetParent !== null);
         if (focusable.length) {
           const first = focusable[0], last = focusable[focusable.length - 1];
-          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          if (e.shiftKey && (document.activeElement === first || !focusable.includes(document.activeElement))) { e.preventDefault(); last.focus(); }
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
         }
       }
@@ -1918,16 +2121,24 @@
       if (ctl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ctl.click(); return; }
       if (e.key === 'Escape') {
         if (!$('#inspect').classList.contains('hidden')) closeInspect();
+        else if (!joinModal.classList.contains('hidden')) closeJoin();
         else if (!$('#rules-modal').classList.contains('hidden')) closeRules();
+        else if (!dialog && !inTutorial() && interactable() && (UI.selCard || UI.selDeck || UI.pick.length)) {
+          UI.selCard = UI.selDeck = null; UI.pick = []; render();
+        }
       }
     });
   }
 
   buildSeats(2);
+  // A shared preview link only preselects the variant. Never start a game or overwrite a save.
+  const query = new URLSearchParams(location.search);
+  if (!query.has('room') && query.get('mega') === 'plus') {
+    $('#opt-megas').checked = $('#opt-mega-plus').checked = true;
+  }
   bind();
   setupZoom();
   trackDock();
-  setupRotateHint();
   offerResume();   // if a previous game was left unfinished, offer to continue it
   // deep-link: ?room=CODE → jump straight into that online lobby
   try { const rc = new URLSearchParams(location.search).get('room'); if (rc && window.Net) openOnline(rc, false); } catch (e) { }

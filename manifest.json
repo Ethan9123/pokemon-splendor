@@ -8,8 +8,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0e1230",
-  "theme_color": "#0e1230",
+  "background_color": "#0a142b",
+  "theme_color": "#0a142b",
   "categories": ["games", "board"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

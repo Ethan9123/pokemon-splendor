@@ -274,7 +274,7 @@
       if (!ownsMega && p.megaToken < 1 && G.supply.megaToken > 0) {
         for (const mid of (G.megaOffer || [])) {
           const m = G.byId[mid];
-          if (p.board.some(id => G.byId[id].name === m.megaFrom) && E.canAfford(G, p, m)) {
+          if (p.board.some(id => E.isMegaBase(m, G.byId[id])) && E.canAfford(G, p, m)) {
             const c0 = E.clone(G); E.applyAction(c0, { type: 'takeMega' });
             const mp0 = (AI && AI.manage) ? AI.manage(c0, HARD) : { discards: [], evolution: null };
             return { action: { type: 'takeMega' }, discards: mp0.discards || [], evolution: mp0.evolution || null, megaEvolution: mp0.megaEvolution || null };

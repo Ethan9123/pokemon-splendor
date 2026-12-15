@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0e1230" />
+<meta name="theme-color" content="#0a142b" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,102 +12,164 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon-192.png" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preload" as="image" href="assets/alpine-night.webp" type="image/webp" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M7 6h10c2.3 0 3.4 2.7 4.5 9 .8 5-2.1 6-5.6 1.1H8.1C4.6 21 1.7 20 2.5 15 3.6 8.7 4.7 6 7 6Z"/><path d="M6 11h4m-2-2v4M15.5 12h.1m2-2h.1"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-7-2-10-1v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a4.5 4.5 0 0 0 6.5.1l3.8-3.8a4.5 4.5 0 0 0-6.4-6.4l-2.3 2.3M14 10.5a4.5 4.5 0 0 0-6.5-.1l-3.8 3.8a4.5 4.5 0 0 0 6.4 6.4l2.3-2.3"/></symbol>
+    <symbol id="i-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><ellipse cx="12" cy="12" rx="4.2" ry="9.4"/><path d="M2.6 12h18.8"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m14.3 2-11 12H11l-1.3 8 11-12H13l1.3-8Z"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M4 7h16l1 12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2L4 7Zm4 3V6a4 4 0 0 1 8 0v4M8 14q4 4 8 0"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 3h12v5a6 6 0 0 1-12 0Zm0 2H2q0 7 6 7m10-7h4q0 7-6 7m-4 2v5m-4 2h8"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4.8a2 2 0 0 1 3-1.7l12.2 7.2a2 2 0 0 1 0 3.4L8 20.9a2 2 0 0 1-3-1.7Z"/></symbol>
+    <symbol id="i-cap" viewBox="0 0 24 24"><path d="m1 9 11-5 11 5-11 5L1 9Zm4 2v6q7 5 14 0v-6m3-1v7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16c-1 0-1.5-1-1.5-2V5A2.5 2.5 0 0 1 5 2.5h9c1 0 2 .5 2 1.5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6m-6-6h11c4 0 6 2 6 6v2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2" transform="rotate(9 14 11)"/><path d="m4 6-2 13a1.6 1.6 0 0 0 1.4 2l10 1M12 11h4m-2-2v4"/></symbol>
+    <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/><path d="M2.5 12H9m6 0h6.5"/></symbol>
+  </svg>
   <!-- ===== Setup / menu screen ===== -->
   <div id="setup" class="screen">
-    <div class="setup-card">
-      <h1 class="brand"><span class="brand-splendor">璀璨宝石</span><span class="brand-dot">·</span><span class="brand-pkmn">宝可梦</span></h1>
-      <p id="setup-goal" class="tagline" aria-live="polite">收集精灵球，捕捉并进化宝可梦，率先达到 18 分成为冠军训练家！</p>
-
-      <div class="setup-row">
-        <label>玩家人数</label>
-        <div id="player-count" class="seg" role="group" aria-label="玩家人数">
-          <button data-n="2" class="active" aria-pressed="true">2</button>
-          <button data-n="3" aria-pressed="false">3</button>
-          <button data-n="4" aria-pressed="false">4</button>
+    <div class="home-layout">
+      <header class="home-hero">
+        <div class="wordmark">
+          <div class="eyebrow" aria-hidden="true">Pokémon Splendor</div>
+          <h1 class="brand">璀璨宝石<span class="brand-dot">·</span><span>宝可梦</span></h1>
         </div>
+        <div class="card-fan" aria-hidden="true">
+          <img src="assets/cards/s1_07.jpg" alt="" width="150" height="200" draggable="false">
+          <img src="assets/cards/rr_05.jpg" alt="" width="150" height="200" draggable="false">
+          <img src="assets/cards/s1_01.jpg" alt="" width="150" height="200" draggable="false">
+        </div>
+      </header>
+
+      <div class="setup-online" role="group" aria-label="好友联机">
+        <button id="online-create"><svg class="ico" aria-hidden="true"><use href="#i-world"/></svg>创建联机房间</button>
+        <button id="online-join" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>加入房间</button>
       </div>
 
-      <div id="seats" class="seats"></div>
+      <main class="setup-card local-setup" aria-labelledby="local-title">
+        <div class="section-head">
+          <h2 id="local-title"><svg class="ico" aria-hidden="true"><use href="#i-game"/></svg>本地对战</h2>
+          <button id="rules-btn" class="ghost small" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>规则说明</button>
+        </div>
+        <div class="setup-row">
+          <span>玩家人数</span>
+          <div id="player-count" class="seg" role="group" aria-label="玩家人数">
+            <button data-n="2" class="active" aria-pressed="true">2 人</button>
+            <button data-n="3" aria-pressed="false">3 人</button>
+            <button data-n="4" aria-pressed="false">4 人</button>
+          </div>
+        </div>
+        <div id="seats" class="seats"></div>
+        <fieldset class="exp-picker">
+          <legend>可选扩展</legend>
+          <label class="exp-card mega-opt">
+            <svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg><strong>超级进化</strong>
+            <input type="checkbox" id="opt-megas" role="switch">
+            <span>经典 10 张 · 可加 5 张</span>
+          </label>
+          <label class="exp-card shop-opt">
+            <svg class="ico" aria-hidden="true"><use href="#i-bag"/></svg><strong>PokéMart<span class="shop-suffix"> 商店</span></strong>
+            <input type="checkbox" id="opt-pokemart" role="switch">
+            <span>每阶增加 2 张道具卡</span>
+          </label>
+          <div class="pool-option" id="opt-pool" hidden>
+            <label for="opt-mega-plus"><input type="checkbox" id="opt-mega-plus" role="switch" aria-controls="opt-preview"><b>Mega+ · 另加 5 张</b><small>共 15 张</small></label>
+            <div class="extra-preview" id="opt-preview" hidden></div>
+          </div>
+        </fieldset>
+        <p class="goal-line"><svg class="ico" aria-hidden="true"><use href="#i-cup"/></svg><span id="setup-goal" aria-live="polite"></span></p>
+        <button id="start-btn" class="primary"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>开始游戏</span></button>
+      </main>
 
-      <fieldset class="exp-picker">
-        <legend>可选扩展</legend>
-        <label class="exp-card">
-          <input type="checkbox" id="opt-megas">
-          <span class="exp-icon" aria-hidden="true">⚡</span>
-          <span class="exp-copy"><strong>超级进化 <small>Megas</small></strong><span>新增 Mega 代币与第 4 级卡，适合进阶挑战</span></span>
-        </label>
-        <label class="exp-card">
-          <input type="checkbox" id="opt-pokemart">
-          <span class="exp-icon" aria-hidden="true">🛒</span>
-          <span class="exp-copy"><strong>PokéMart 商店</strong><span>每级新增 2 张道具，带来复制、抵款与连锁取卡</span></span>
-        </label>
-      </fieldset>
-
-      <div class="setup-actions">
-        <button id="start-btn" class="primary">开始游戏</button>
-        <button id="rules-btn" class="ghost">规则说明</button>
-      </div>
       <section class="academy" aria-labelledby="academy-title">
         <div class="academy-head">
-          <div><strong id="academy-title">训练家学院</strong><span>建议先学基础，再挑战扩展</span></div>
-          <span class="academy-time">约 5 分钟上手</span>
+          <svg class="ico" aria-hidden="true"><use href="#i-cap"/></svg>
+          <div><h2 id="academy-title">训练家学院</h2><span>互动教程 · 约 5 分钟上手</span></div>
         </div>
-        <div class="setup-actions setup-tutorials">
-          <button id="tutorial-btn" class="tutorial-featured">🎓 基础入门 <small>零基础推荐</small></button>
-          <button id="tutorial-mega-btn" class="ghost">⚡ Mega 进阶</button>
-          <button id="tutorial-pokemart-btn" class="ghost">🛒 PokéMart 教程</button>
+        <div class="setup-tutorials">
+          <button id="tutorial-btn"><svg class="ico" aria-hidden="true"><use href="#i-cards"/></svg>基础入门<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
+          <button id="tutorial-mega-btn"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>Mega 进阶<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
+          <button id="tutorial-pokemart-btn"><svg class="ico" aria-hidden="true"><use href="#i-bag"/></svg>PokéMart 教程<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
         </div>
       </section>
-      <div class="setup-actions setup-online">
-        <button id="online-create" class="ghost">🌐 创建联机房间</button>
-        <button id="online-join" class="ghost">🔗 加入房间</button>
-      </div>
-      <div class="credit">素材源自 TTS 模组「璀璨宝石：宝可梦」 · 卡牌数据由原始卡面提取</div>
+      <div class="credit">非官方同人作品 · 卡面来自 TTS 社区模组「璀璨宝石：宝可梦」</div>
     </div>
+  </div>
+
+  <div id="join-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="join-title">
+    <form id="join-form" class="modal-box">
+      <div class="section-head">
+        <h2 id="join-title"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>加入房间</h2>
+        <button class="icon-close ghost" type="button" id="join-close" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label for="join-code">输入 5 位房间码，或粘贴邀请链接</label>
+      <input id="join-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             enterkeyhint="go" placeholder="房间码或邀请链接" aria-describedby="join-error">
+      <div id="join-error" role="alert"></div>
+      <button type="submit" class="primary"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>加入房间</button>
+    </form>
   </div>
 
   <!-- ===== Online lobby ===== -->
   <div id="lobby" class="screen hidden">
     <div class="setup-card">
-      <h1 class="brand" style="font-size:clamp(22px,6vw,30px)"><span class="brand-splendor">联机房间</span></h1>
-      <div class="lobby-code">房间码 <b id="lobby-code">—</b> <button id="lobby-copy" class="ghost small">复制邀请链接</button></div>
-      <div class="setup-row lobby-name">
+      <div class="section-head">
+        <h1><svg class="ico" aria-hidden="true"><use href="#i-world"/></svg>联机房间</h1>
+        <button id="lobby-leave" class="ghost small">离开房间</button>
+      </div>
+      <div class="lobby-code">
+        <div>房间码<b id="lobby-code">—</b></div>
+        <button id="lobby-copy" class="ghost"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>复制邀请链接</button>
+      </div>
+      <input id="lobby-link" class="hidden" type="text" readonly aria-label="邀请链接，长按或按 Ctrl+C 复制">
+      <div class="lobby-name">
         <label for="lobby-nick">你的昵称</label>
         <input type="text" id="lobby-nick" maxlength="12" placeholder="训练家" autocomplete="nickname">
       </div>
       <div id="lobby-status" class="lobby-status" role="status" aria-live="polite"></div>
       <div id="lobby-roster" class="lobby-roster" aria-live="polite" aria-label="房间座位"></div>
       <div id="lobby-tools" class="lobby-tools"></div>
-      <div class="setup-row lobby-exp">
-        <label>扩展</label>
-        <label class="exp-toggle"><input type="checkbox" id="lobby-megas"> 超级进化 (Megas)</label>
-        <label class="exp-toggle"><input type="checkbox" id="lobby-pokemart"> PokéMart</label>
-      </div>
-      <div class="setup-actions">
+      <fieldset class="lobby-exp">
+        <legend class="sr-only">联机扩展</legend>
+        <label class="exp-toggle mega-opt"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>超级进化<input type="checkbox" id="lobby-megas" role="switch"></label>
+        <label class="exp-toggle shop-opt"><svg class="ico" aria-hidden="true"><use href="#i-bag"/></svg>PokéMart<input type="checkbox" id="lobby-pokemart" role="switch"></label>
+        <div class="pool-option" id="lobby-pool" hidden>
+          <label for="lobby-mega-plus"><input type="checkbox" id="lobby-mega-plus" role="switch" aria-controls="lobby-preview"><b>Mega+ · 另加 5 张</b><small>共 15 张</small></label>
+          <div class="extra-preview" id="lobby-preview" hidden></div>
+        </div>
+      </fieldset>
+      <div class="lobby-actions">
         <button id="lobby-start" class="primary">开始游戏</button>
-        <button id="lobby-leave" class="ghost">离开房间</button>
         <button id="lobby-retry" class="ghost hidden" data-net-retry>立即重连</button>
       </div>
-      <div class="lobby-hint">把邀请链接发给朋友；人不够时，房主可以点空位的「＋ 电脑」补位，开局前还能「🎲 随机座位顺序」。刷新或断线会自动用同一座位重连。</div>
+      <div class="lobby-hint">刷新或掉线后，在同一浏览器打开邀请链接即可恢复座位。</div>
     </div>
   </div>
 
   <!-- ===== Rules modal ===== -->
   <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
     <div class="modal-box">
-      <h2 id="rules-title" tabindex="-1">游戏规则</h2>
+      <div class="section-head">
+        <h2 id="rules-title" tabindex="-1"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>游戏规则</h2>
+        <button class="ghost icon-close close-rules" aria-label="关闭规则"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
       <div class="rules-body">
         <p><b>目标：</b>率先达到 <b>18 分</b>。某玩家到达后，本轮结束（每人回合数相同），分高者胜。平局比训练板下方卡牌数（进化次数），再比场上宝可梦数。</p>
         <p><b>精灵球（6 种）：</b>精灵球(红)、超级球(蓝)、高级球(黑)、治愈球(粉)、先机球(黄)，以及 <b>大师球(紫)</b>——万能球，可替代任意颜色。</p>
-        <p><b>每回合三选一：</b></p>
+        <p><b>每回合选择一项行动</b></p>
         <ul>
-          <li>① 拿取 3 个<b>不同</b>颜色的精灵球（大师球不可拿）。</li>
-          <li>② 拿取 2 个<b>同色</b>精灵球（该色供应 ≥ 4 时）。</li>
-          <li>③ <b>保留</b>一张普通宝可梦（场上或牌堆顶）进手牌，并获得 1 个大师球（手牌上限 3，稀有/传说不可保留）。</li>
+          <li>拿取 3 个<b>不同</b>颜色的精灵球（不足 3 色时可以少拿，大师球不可拿）。</li>
+          <li>拿取 2 个<b>同色</b>精灵球（该色供应 ≥ 4 时）。</li>
+          <li><b>捕捉</b>一只宝可梦，或在商店扩展中购买道具。</li>
+          <li><b>保留</b>一张普通宝可梦（场上或牌堆顶）进手牌。供应区还有大师球时可获得 1 个（手牌上限 3，稀有/传说不可保留）。</li>
         </ul>
         <p><b>捕捉：</b>支付卡牌左下角的精灵球成本即可捕捉（场上或自己手牌）。已捕捉宝可梦右上角的球是<b>永久折扣</b>。稀有/传说必须用大师球，且各提供 2 个折扣。</p>
         <p><b>进化（回合结束，非行动）：</b>若你已捕捉的宝可梦的进化形出现在场上或你的手牌中，且你的<b>永久折扣</b>达到卡面顶部的进化要求，即可进化：用进化形替换原卡，原卡放到训练板下方（不再计分/折扣）。进化<b>不消耗手中的精灵球</b>，每回合至多进化 1 只。</p>
@@ -115,6 +177,9 @@
         <details class="rules-exp">
           <summary>⚡ 超级进化扩展</summary>
           <p>花费一个完整回合拿取 1 枚 Mega 代币。回合结束时，若你已拥有对应基础宝可梦，可支付 Mega 卡成本并消耗代币完成超级进化。</p>
+          <p><b>Mega+（可选试玩）</b> 在经典 10 张之外加入快龙、化石翼龙、大食花、蒂安希和捷拉奥拉的超级进化。传说牌同时翻开两张，蒂安希与捷拉奥拉替换同色的火焰鸟与急冻鸟。新卡费用为试玩设定。</p>
+          <p>喷火龙和超梦各有 X、Y 两种形态，每局各选其一。卡片详情中的专属进化石名称供图鉴对照。所有形态统一消耗 1 枚彩虹 Mega 代币，另付卡面球费，无需收集额外道具。</p>
+          <p>进化后只计算新卡的分数与折扣。点 Mega 卡查看条件，在「已有基础」里可以找到自己已捕捉的路线。捷拉奥拉进化会把黄色折扣换成蓝色，请留意五色目标。</p>
           <p><b>胜利条件：</b>达到 <b>20 分</b>、集齐 <b>5 种颜色永久折扣</b>，并拥有至少 <b>1 只 Mega 宝可梦</b>。</p>
         </details>
         <details class="rules-exp">
@@ -138,28 +203,29 @@
   <div id="game" class="screen hidden">
     <header id="topbar">
       <div class="topbar-left">
-        <span class="brand-mini">璀璨宝石 · 宝可梦</span>
+        <span class="brand-mini"><svg class="ico" aria-hidden="true"><use href="#i-ball"/></svg>璀璨宝石 · 宝可梦</span>
       </div>
+      <button id="back-to-board" class="ghost small">↑ 返回牌桌</button>
       <div id="turn-banner" role="status" aria-live="polite"></div>
-      <div id="score-strip" role="list" aria-label="实时战况"></div>
+      <div id="score-strip" role="group" aria-label="实时战况，点击查看训练家"></div>
       <div class="topbar-right">
-        <button id="menu-btn" class="ghost small">菜单</button>
+        <button id="menu-btn" class="ghost small"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>菜单</button>
       </div>
     </header>
     <div id="net-bar" class="net-bar" role="status" aria-live="assertive"></div>
     <div id="idle-bar" class="idle-bar" role="status" aria-live="polite"></div>
-    <div id="rotate-hint" class="hidden"><i class="ti ti-device-mobile-rotated" aria-hidden="true"></i> 横屏可同时看到更多卡牌<button id="rotate-dismiss" aria-label="关闭提示">✕</button></div>
 
-    <main id="board">
+    <main id="board" aria-label="公共牌桌">
       <section id="field"></section>
     </main>
 
-    <footer id="players"></footer>
-
-    <div id="log" class="panel">
-      <div class="panel-title">游戏记录 <button id="log-toggle" class="ghost small" aria-expanded="true">收起</button></div>
-      <div id="log-lines"></div>
-    </div>
+    <aside id="table-info" aria-label="训练家与游戏记录">
+      <div id="players"></div>
+      <div id="log" class="panel">
+        <div class="panel-title">游戏记录 <button id="log-toggle" class="ghost small" aria-expanded="true">收起</button></div>
+        <div id="log-lines"></div>
+      </div>
+    </aside>
 
     <div id="controls">
       <div id="action-bar" class="panel" aria-label="当前操作"></div>
@@ -167,7 +233,7 @@
       <div id="supply" class="panel"></div>
     </div>
 
-    <button id="undo-btn" class="hidden"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>悔棋</button>
+    <button id="undo-btn" class="hidden"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>悔棋</button>
   </div>
 
   <!-- card inspect overlay (tap to enlarge on touch) -->

@@ -17,8 +17,9 @@ function giveBonus(g, p, color, n) {
 }
 
 // ---- mega DB integrity ----
-test('mega DB: 10 cards, 2-3 bonuses, cost includes a master ball, maps to a base species', () => {
-  assert.strictEqual(MEGA.length, 10);
+test('mega DB: 10 classic + 5 optional cards, 2-3 bonuses, each maps to a base species', () => {
+  assert.strictEqual(MEGA.length, 15);
+  assert.strictEqual(MEGA.filter(c => !c.megaPlus).length, 10);
   const names = new Set(DB.map(c => c.name));
   for (const m of MEGA) {
     assert.strictEqual(m.tier, 'mega', m.id);

@@ -72,7 +72,7 @@
   function reattachG(dyn, DB, megaDB, pokemartDB) {
     const s = JSON.parse(JSON.stringify(dyn));
     delete s._byName;   // snapshots written before the AI cache was stripped
-    s.cardDB = DB; s.megaDB = megaDB || []; s.pokemartDB = pokemartDB || [];
+    s.cardDB = DB; s.megaDB = s.megasEnabled ? E.megaPool(megaDB || [], s.megaPlus) : []; s.pokemartDB = pokemartDB || [];
     s.byId = {};
     [].concat(DB, s.megaDB, s.pokemartDB).forEach(c => { if (c) s.byId[c.id] = c; });
     if (!Array.isArray(s.log)) s.log = [];
@@ -368,7 +368,7 @@
       this.G = E.createGame(this.DB, {
         numPlayers: this.seats.length, names,
         ai: this.seats.map(s => !!s.ai),
-        megas: !!opts.megas, megaDB: this.megaDB,
+        megas: !!opts.megas, megaPlus: opts.megaPlus === true, megaDB: this.megaDB,
         pokemart: !!opts.pokemart, pokemartDB: this.pokemartDB,
         seed,
       });

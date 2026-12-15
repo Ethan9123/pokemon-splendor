@@ -4,7 +4,7 @@
 
 支持 **2–4 人本地热座**（pass-and-play）、**电脑对手**（新手 / 普通 / 高手 / 究极四档）与**在线联机对战**（房间码 + 邀请链接）。另含两套可选**扩展**（超级进化 Megas、PokéMart 商店）、零基础**新手教程**、**Mega 教程**与覆盖 6 种道具的**PokéMart 互动教程**。
 
-> 卡牌美术与数值均源自 Tabletop Simulator 模组「**璀璨宝石：宝可梦（自动脚本）**」。由于模组只把分值写进卡面，本项目用视觉识别从 100 张原始卡面逐张提取了：捕捉成本、折扣球、奖杯点数、进化目标与进化花费，并经二次复核 + 标签交叉校验。
+> 基础版 100 张卡的美术与数值来自 Tabletop Simulator 模组「**璀璨宝石：宝可梦（自动脚本）**」。项目逐张识别卡面上的捕捉成本、折扣球、奖杯点数、进化目标与进化花费，并进行复核。Mega+ 的 5 张新卡采用豆包辅助生成的立绘，费用与折扣为自定数值。
 
 ## 许可范围与第三方素材
 
@@ -24,6 +24,10 @@ TTS 社区模组数据，以及宝可梦 / Splendor 的第三方名称、形象�
 
 ## 直接游玩
 
+[打开原版](https://pokemon-splendor.try-board-game.uk/) · [预览 Mega+ 五张新卡](https://pokemon-splendor.try-board-game.uk/?mega=plus)
+
+普通入口默认关闭扩展。预览链接仅预选「超级进化」和「Mega+」，可点任意新卡查看详情，不会直接发牌或覆盖存档。
+
 双击打开 `index.html` 即可（纯静态，无需服务器）。
 若浏览器对本地文件有跨域限制，用任意静态服务器起一个本地服务：
 
@@ -35,11 +39,11 @@ npx serve .
 
 然后访问 http://localhost:8000 。
 
-刷新或退出后，开局界面会提供「▶ 继续上一局」——每个回合边界都会把对局快照存到 `localStorage`。
+本地对局会在每个回合开始时把进度保存到浏览器的 `localStorage`。刷新或返回主菜单后，点击「继续上一局」即可恢复。练习教程和联机不占用本地存档，新开一局或放弃进度时会先确认。
 
 ## 在线联机对战
 
-点开局界面的 **🌐 创建联机房间** 生成一个房间码（可「复制邀请链接」分享），其他玩家用 **🔗 加入房间** 输入房间码即可入座；房主（第一个进房的人）点「开始游戏」发牌。
+点开局界面的 **创建联机房间** 生成一个房间码，可通过「复制邀请链接」分享。其他玩家用 **加入房间** 输入 5 位房间码或粘贴邀请链接，也可直接打开链接入座。房主点「开始游戏」发牌。
 
 - **服务器权威**：每一步都在服务端用引擎校验（座位即所有权），每个客户端只收到对自己**脱敏**后的状态（看不到牌堆顺序与对手保留牌）。
 - **断线重连**：身份用本地 token 绑定座位，刷新 / 掉线后用同一浏览器重连即可复位座位与隐藏手牌。
@@ -61,6 +65,10 @@ npx serve .
 开局界面勾选即可启用（可组合）：
 
 - **超级进化（Megas）**：第 4 级 Mega 卡 + Mega 代币。胜利改为需 **20 分 + 集齐每色 + 至少 1 只 Mega**。
+- **Mega+ 可选扩展** 默认关闭。开启「超级进化」后再勾选「Mega+」，保留经典 10 张，另加快龙、化石翼龙、大食花、蒂安希和捷拉奥拉。开局前可点卡预览立绘、专属进化石名称、球费和折扣。新卡数值为自定规则，进化时统一消耗 1 枚彩虹 Mega 代币。
+  - 传说池用蒂安希、捷拉奥拉替换同色的火焰鸟、急冻鸟，同时亮出 2 张传说、1 张稀有。进化只保留新卡的分数和折扣。标有 M 的牌有对应进化卡，点「已有基础」查询可走的路线。
+  - 联机由房主选择，存档与断线恢复沿用开局卡池。实验 AI 的单传说模型不适用，Mega+ 下改用高手策略。
+- 100 张基础卡中有 13 种可超级进化的宝可梦。喷火龙和超梦各有 X、Y 两种形态，同一局只能各选一种。卡片详情中的专属进化石名称供核对形态，实际支付使用原扩展的通用彩虹代币和卡面球费。[形态图鉴](https://zukan.pokemon.co.jp/)、[进化石列表](https://bulbapedia.bulbagarden.net/wiki/Mega_Stone)、[中文道具列表](https://wiki.52poke.com/zh-hans/道具列表)可用于核对。
 - **PokéMart 商店**：每级额外展示 2 张道具。药水提供双折扣，技能机复制折扣，图鉴可抵款，神奇糖果与进化石可免费连锁取卡，驱虫喷雾可弃卡换分。
 
 ## 项目结构
@@ -93,6 +101,9 @@ node test/ai.test.js       # AI 强度（对贪心基线胜率）/ 终局 / 延�
 node test/ai_expansions.test.js # PokéMart/Mega AI、暗牌公平性、搜索稳定性
 node test/room.test.js     # 联机房间权威（座位/脱敏/重连/持久化/超时代打）
 node test/megas.test.js    # 超级进化扩展
+node test/mega_catalog.test.js # 全部 15 个形态、专属石、前置、支付与 X/Y 互斥
+node test/mega_routes.test.js  # Mega+ 卡池、费用、AI、联机和旧存档
+node test/mega_pool_bench.js 48 820000 normal  # 经典和扩展各 288 局
 node test/pokemart.test.js # PokéMart 商店扩展
 node test/tutorial_layout.test.js # 新手教程气泡布局（永不遮挡行动栏/目标）
 python test/mobile_ux_audit.py     # 手机/小屏/横屏 UX 审计（playwright 截图 + 遮挡/溢出/点击目标检测，用法见文件头）
@@ -113,9 +124,13 @@ python test/mobile_ux_audit.py     # 手机/小屏/横屏 UX 审计（playwright
 
 联机端到端回归需启动真实本地 Worker（普通静态服务器不支持 WebSocket）：
 `npx wrangler@4.129.1 dev --local --ip 127.0.0.1 --port 8765 --persist-to ../_local-state`。
+`python test/setup_ux.test.py`（可追加 `webkit`）覆盖开局、切换人数、选球、保留、续局、邀请链接和窄屏布局。
+`python test/mega_plus_ui.test.py`（可追加 `webkit`）测试全部 15 张卡的预览、进化结算、续局和联机。更改 `data/megas.json` 后运行 `node test/sync_megas.js`，同步网页和联机数据库。
+
+新增卡面与经典卡面一样，在 `assets/cards/` 提供 560 × 747 的 WebP 和 JPEG 两种格式。访问 `?nowebp=1` 可检查 JPEG 兼容模式。
 运行 `python test/online_flow.test.py`（可追加地址和 `webkit`）验证建房、电脑、座位随机、
-保留牌脱敏、观战、断网、刷新及退出；`python test/online_rematch.test.py` 走完合法对局，
-验证离线期间错过重开通知后的恢复。测试只使用自己创建的随机房间。
+保留牌脱敏、观战、断网、刷新及退出。
+`python test/online_rematch.test.py` 走完一局并验证离线玩家错过重开通知后的恢复，追加 `--mega-plus` 可测试扩展对局。测试只使用自己创建的随机房间。
 `node test/net_recovery.test.js` 验证心跳、确认超时、旧连接事件、前后台与网络切换。
 
 ## 部署
